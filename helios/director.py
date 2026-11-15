@@ -26,6 +26,21 @@ priority 100 = upload first (backlog episodes in season order).
 """
 
 
+# YouTube's own limit for a description: the reviewer reads what will be published, all of it.
+# Until 2026-11-15 it read the first 500 characters; a 505-character description ending in
+# https://oracles.modelmarket.dev reached it as "https://oracles.modelmarke", and the video was
+# blocked for a truncated link that was never truncated.
+REVIEW_DESCRIPTION_MAX = 5000
+
+
+def description_for_review(desc: str) -> str:
+    """The description as the reviewer should see it: whole, or cut at a space and labelled as cut."""
+    if len(desc) <= REVIEW_DESCRIPTION_MAX:
+        return desc
+    head = desc[:REVIEW_DESCRIPTION_MAX].rsplit(None, 1)[0]
+    return head + " [description continues; shortened for this review, not in the video]"
+
+
 class Director:
     def __init__(self, cfg: HeliosConfig, store: QueueStore) -> None:
         self.cfg = cfg
@@ -37,7 +52,7 @@ class Director:
         if not self.llm or not job.youtube:
             return {"approve": True, "reason": "director disabled or no metadata", "priority": 50}
         title = job.youtube.get("title", "")
-        desc = (job.youtube.get("description") or "")[:500]
+        desc = description_for_review(job.youtube.get("description") or "")
         try:
             result = self.llm.json_chat([
                 {"role": "system", "content": DIRECTOR_SYSTEM},

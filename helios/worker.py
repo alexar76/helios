@@ -320,6 +320,10 @@ def _recover_unpublished_jobs(store: QueueStore, audit: AuditLog) -> bool:
     return complete
 
 
+# YouTube's per-channel upload cap counts a rolling day; a refused upload waits this long before
+# the worker renders and tries again.
+UPLOAD_LIMIT_PAUSE_SEC = 6 * 3600
+
 def run_worker(cfg: HeliosConfig | None = None, *, max_jobs: int | None = None) -> int:
     cfg = cfg or load_config()
     store = QueueStore(cfg.data_dir, file_roots=file_roots(cfg))
@@ -361,6 +365,9 @@ def run_worker(cfg: HeliosConfig | None = None, *, max_jobs: int | None = None) 
         pending = store.list_jobs(status="pending")
         ordered = director.prioritize(pending)
         limit = max_jobs or cfg.max_uploads_per_day
+        if pending and store.uploads_paused_until():
+            # YouTube refused uploads for this channel: rendering again now would only be refused again.
+            ordered, exit_code = [], 2
 
         for job in ordered[:limit]:
             if not store.can_upload_today(cfg.max_uploads_per_day):
@@ -384,9 +391,14 @@ def run_worker(cfg: HeliosConfig | None = None, *, max_jobs: int | None = None) 
             except Exception as exc:
                 job.retries += 1
                 err = f"{type(exc).__name__}: {exc}"
-                if "uploadLimitExceeded" in err or "uploadLimit" in err:
+                upload_cap = "uploadLimitExceeded" in err or "uploadLimit" in err
+                if upload_cap:
+                    # The channel's upload cap, not this job's fault: keep it, and pause instead of
+                    # re-rendering every cycle (2026-11-15: 12 renders in 40 min, each refused).
                     job.status = "pending"
                     exit_code = 2
+                    until = store.pause_uploads(UPLOAD_LIMIT_PAUSE_SEC, err)
+                    audit.append("upload.paused", job_id=job.id, data={"until": until, "reason": "uploadLimitExceeded"})
                 elif job.retries >= cfg.max_job_retries:
                     job.status = "failed"
                     job.error = err
@@ -395,6 +407,8 @@ def run_worker(cfg: HeliosConfig | None = None, *, max_jobs: int | None = None) 
                     job.status = "pending"
                 store.update_job(job)
                 audit.append("job.error", job_id=job.id, data={"error": err, "retries": job.retries})
+                if upload_cap:
+                    break
 
         if cfg.auto_approve and not cfg.dry_run:
             for job in store.list_jobs(status="awaiting_approval"):

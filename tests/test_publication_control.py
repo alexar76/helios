@@ -146,3 +146,29 @@ def test_missing_legacy_audit_cannot_trigger_auto_approval(publication, capsys):
     assert worker.run_worker(cfg) == 0
     assert calls == []
     assert "automatic approval paused" in capsys.readouterr().err
+
+
+def test_upload_cap_pauses_instead_of_rerendering_every_cycle(publication, monkeypatch):
+    cfg, store, _, _ = publication
+    job = store.enqueue(template="release-short", idempotency_key="cap:1")
+    attempts = []
+
+    def refused(cfg, store, job, audit, director):
+        attempts.append(job.id)
+        raise RuntimeError('HttpError 400 "The user has exceeded the number of videos they may upload." uploadLimitExceeded')
+
+    monkeypatch.setattr(worker, "process_job", refused)
+    assert worker.run_worker(cfg) == 2
+    assert store.get_job(job.id).status == "pending"
+    assert store.uploads_paused_until()
+    assert "upload.paused" in (cfg.data_dir / "audit.jsonl").read_text()
+
+    assert worker.run_worker(cfg) == 2      # paused: no render, no upload
+    assert worker.run_worker(cfg) == 2
+    assert attempts == [job.id]
+
+    state = store.load_upload_state()
+    state["paused_until"] = "2000-01-01T00:00:00Z"
+    store.save_upload_state(state)
+    assert worker.run_worker(cfg) == 2      # pause over: one more try, refused again, paused again
+    assert attempts == [job.id, job.id]

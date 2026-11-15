@@ -305,12 +305,19 @@ def _validate_segment(
     return {"vo": vo, "caption": caption, "visual": safe_visual}
 
 
+def _cut_on_space(text: str, limit: int) -> str:
+    """At most `limit` characters, cut at whitespace so a link or word is never left half-written."""
+    if len(text) <= limit:
+        return text
+    return text[:limit + 1].rsplit(None, 1)[0].rstrip()
+
+
 def parse_script(data: dict[str, Any]) -> EpisodeScript:
     segments_raw = data.get("segments") or []
     if not segments_raw:
         raise ValueError("script has no segments")
     title = sanitize_text(str(data.get("title", "Ecosystem update")), max_len=100)
-    desc = sanitize_text(str(data.get("description", "")), max_len=4000)
+    desc = _cut_on_space(sanitize_text(str(data.get("description", "")), max_len=4001), 4000)
     tags = [sanitize_text(str(t), max_len=40) for t in (data.get("tags") or ["AIAgents", "OpenSource"])][:15]
     topic = sanitize_text(str(data.get("topic", title)), max_len=200)
     repos = [re.sub(r"[^a-zA-Z0-9._-]", "", str(r))[:64] for r in (data.get("repos") or [])][:10]

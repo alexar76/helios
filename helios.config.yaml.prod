@@ -12,6 +12,10 @@ limits:
 # Optional backfill: set promo_materials_dir: /promo and mount content.
 asset_roots:
   - /data/assets
+  # The bundled assets (compose mounts ./assets here read-only). CALLIOPE's visual catalogue names
+  # files that live only here (platon-umbral-hero.gif, platon-cosmos.png); without this root every
+  # oracles/platon script failed to render on prod, 2026-11-08 to 11-14.
+  - /app/assets
 
 templates_dir: ./templates
 

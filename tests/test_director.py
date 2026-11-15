@@ -77,3 +77,44 @@ def test_schedule_summary_backfill_phase(tmp_path: Path) -> None:
     sched = director.schedule_summary()
     assert sched["phase"] == "backfill"
     assert sched["pending_backfill"] == 1
+
+
+def test_review_sees_the_whole_description_not_a_cut_link(tmp_path: Path) -> None:
+    """2026-11-08: a 505-char description reached the reviewer cut at 500, mid-URL, and was blocked."""
+    store = QueueStore(tmp_path)
+    director = Director(_cfg(tmp_path), store)
+    seen = []
+
+    class Stub:
+        def json_chat(self, messages):
+            seen.append(messages[-1]["content"])
+            return {"approve": True, "reason": "ok", "priority": 50}
+
+    director.llm = Stub()
+    desc = "x" * 440 + " Open the family portal for seventeen oracles: https://oracles.modelmarket.dev"
+    assert len(desc) > 500
+    job = Job(id="j", idempotency_key="k", status="pending", template="calliope-episode",
+              youtube={"title": "t", "description": desc})
+    assert director.review_metadata(job)["approve"] is True
+    assert seen[0].endswith("https://oracles.modelmarket.dev")
+
+
+def test_overlong_description_is_cut_at_a_space_and_labelled() -> None:
+    from helios.director import REVIEW_DESCRIPTION_MAX, description_for_review
+
+    desc = ("word " * 2000) + "https://oracles.modelmarket.dev/platon/umbral"
+    out = description_for_review(desc)
+    assert len(out) <= REVIEW_DESCRIPTION_MAX + 80
+    assert out.endswith("[description continues; shortened for this review, not in the video]")
+    assert "https://oracles.modelmarke " not in out
+
+
+def test_script_description_over_the_cap_keeps_whole_links() -> None:
+    from helios.calliope import _cut_on_space
+
+    text = "a" * 3970 + " see https://oracles.modelmarket.dev/platon/umbral"
+    out = _cut_on_space(text, 4000)
+    assert len(out) <= 4000 and out.endswith(" see")
+    assert _cut_on_space("short https://x.dev", 4000) == "short https://x.dev"
+    exact = "b" * 3990 + " https://x"     # exactly 4000: unchanged
+    assert _cut_on_space(exact, 4000) == exact

@@ -32,3 +32,24 @@ def test_load_config_dry_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setenv("HELIOS_CONFIG", str(tmp_path / "missing.yaml"))
     cfg = load_config()
     assert cfg.dry_run is True
+
+
+def test_prod_template_searches_the_bundled_assets_mount() -> None:
+    """Compose mounts ./assets at /app/assets; the prod template must search it.
+
+    2026-11-08..14: the prod config searched only /data/assets, CALLIOPE's catalogue named
+    platon-umbral-hero.gif (only in ./assets), and every oracles/platon render failed.
+    """
+    import yaml
+
+    from helios import visuals_catalog
+
+    here = Path(__file__).resolve().parents[1]
+    roots = yaml.safe_load((here / "helios.config.yaml.prod").read_text())["asset_roots"]
+    for compose in ("docker-compose.yml", "docker-compose.isolated.yml"):
+        text = (here / compose).read_text()
+        assert "./assets:/app/assets" in text, compose
+    assert "/app/assets" in roots
+    bundled = {p.name for p in (here / "assets").iterdir()}
+    for name in (visuals_catalog.PLATON, visuals_catalog.PLATON_STILL):
+        assert name in bundled
