@@ -91,12 +91,13 @@ def test_review_sees_the_whole_description_not_a_cut_link(tmp_path: Path) -> Non
             return {"approve": True, "reason": "ok", "priority": 50}
 
     director.llm = Stub()
-    desc = "x" * 440 + " Open the family portal for seventeen oracles: https://oracles.modelmarket.dev"
+    portal = "https://oracles.modelmarket.dev"
+    desc = "x" * 440 + " Open the family portal for seventeen oracles: " + portal
     assert len(desc) > 500
     job = Job(id="j", idempotency_key="k", status="pending", template="calliope-episode",
               youtube={"title": "t", "description": desc})
     assert director.review_metadata(job)["approve"] is True
-    assert seen[0].endswith("https://oracles.modelmarket.dev")
+    assert seen[0].split()[-1] == portal
 
 
 def test_overlong_description_is_cut_at_a_space_and_labelled() -> None:
