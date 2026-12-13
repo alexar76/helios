@@ -7,12 +7,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md LICENSE constraints.txt ./
 COPY helios/ helios/
 COPY templates/ templates/
 COPY helios.config.example.yaml ./helios.config.yaml
 
-RUN pip install --no-cache-dir -e .
+RUN pip install --no-cache-dir --constraint constraints.txt -e .
 
 RUN useradd -r -u 10001 helios
 USER helios
