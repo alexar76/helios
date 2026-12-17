@@ -32,7 +32,9 @@ from helios.security import sanitize_text, validate_template_id
 from helios.visuals_catalog import (
     COURSE as _COURSE_HERO,
     coerce_asset_for_repo,
+    normalize_repo,
     primary_visual,
+    product_shots,
     visual_pool,
 )
 from helios.atomic_io import write_text_atomic
@@ -463,6 +465,30 @@ class Calliope:
             "pending_jobs": self.store.pending_count(),
         }
 
+    # Episodes whose first repo was covered by one of the last RECENT_EPISODES Calliope episodes are not enqueued.
+    # 2026-12-05..17: five ARGUS-3 episodes in a row (the season lists argus first; the scout saw video ids, not topics).
+    RECENT_EPISODES = 3
+
+    def recent_episodes(self, n: int | None = None) -> list[dict[str, Any]]:
+        """The last *n* Calliope episodes that were not skipped, newest first: title and first repo."""
+        n = self.RECENT_EPISODES if n is None else n
+        out: list[dict[str, Any]] = []
+        for job in reversed(self.store.list_jobs()):
+            if not str(job.source or "").startswith("calliope") or job.status == "skipped":
+                continue
+            repo = ""
+            if job.script_path:
+                try:
+                    data = yaml.safe_load(Path(job.script_path).read_text(encoding="utf-8")) or {}
+                    repos = (data.get("meta") or {}).get("repos") or []
+                    repo = normalize_repo(str(repos[0])) if repos else ""
+                except (OSError, yaml.YAMLError, AttributeError, TypeError):
+                    repo = ""
+            out.append({"title": str(job.youtube.get("title") or job.vars.get("topic") or ""), "repo": repo})
+            if len(out) >= n:
+                break
+        return out
+
     def scout(self, *, limit: int = 5) -> list[Pitch]:
         """Editorial scout — seasonal themes + evergreen ideas across the ecosystem."""
         llm = self._require_llm()
@@ -496,6 +522,8 @@ class Calliope:
             + "\n".join(inventory_lines[:40])
             + f"\n\nAlready published episodes: {', '.join(ctx['published_episodes']) or '(none in HELIOS state)'}"
             + f"\nAlready queued topics: {', '.join(ctx['queued_topics']) or '(none)'}"
+            + "\nLast episodes (do NOT pitch these repos again now): "
+            + ("; ".join(f"{e['title']} [{e['repo'] or '?'}]" for e in self.recent_episodes()) or "(none)")
             + "\n\nFind gaps — season themes first, then under-covered repos. Skip bare release recaps.",
             5500,
         )
@@ -677,7 +705,10 @@ class Calliope:
         job_ids: list[str] = []
         if quota_left > 0:
             enqueue_n = min(self.cfg.calliope_auto_enqueue_per_run, quota_left)
-            for p in pitches[:enqueue_n]:
+            recent = {e["repo"] for e in self.recent_episodes() if e["repo"]}
+            fresh = [p for p in pitches if not (p.repos and normalize_repo(p.repos[0]) in recent)]
+            result["skipped_recent_repos"] = len(pitches) - len(fresh)
+            for p in fresh[:enqueue_n]:
                 repo = p.repos[0] if p.repos else None
                 script = self.write(topic=p.topic, query=p.query, repo=repo)
                 job_ids.append(self.enqueue(script, source="calliope-editorial"))
@@ -717,7 +748,26 @@ class Calliope:
             result["repos"] = [repo]
         if demo_url and not result.get("demo_url"):
             result["demo_url"] = demo_url
-        return parse_script(result)
+        return self.diversify_visuals(parse_script(result))
+
+    def diversify_visuals(self, script: EpisodeScript) -> EpisodeScript:
+        """One product screen per segment, when the episode's first repo has ``<repo>-shot-*`` assets.
+
+        Without shots the script keeps what ``parse_script`` chose. With fewer shots than segments they repeat in
+        order, so neighbouring segments still differ whenever there are at least two."""
+        repo = script.repos[0] if script.repos else ""
+        shots = product_shots(repo, self.cfg.asset_roots)
+        if not shots:
+            return script
+        for i, seg in enumerate(script.segments):
+            name = shots[i % len(shots)]
+            seg["visual"] = {
+                "type": "image",
+                "path": name,
+                "kenburns": True,
+                **({"loop": True} if name.endswith(".gif") else {}),
+            }
+        return script
 
     def save_script(self, script: EpisodeScript) -> Path:
         sid = f"calliope_{datetime.now(timezone.utc).strftime('%Y%m%d')}_{uuid4().hex[:8]}"

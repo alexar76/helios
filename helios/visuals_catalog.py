@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from pathlib import Path
+
 # Basename-only assets under HELIOS asset_roots.
 COURSE = "course-hero-16x9.png"
 FACTORY = "hero-demo-preview.gif"  # Magic AI-Factory dashboard ONLY
@@ -131,3 +134,26 @@ def visual_pool(*, allow_courses: bool) -> tuple[str, ...]:
     if allow_courses:
         return _POOL
     return tuple(a for a in _POOL if a not in _COURSE_ONLY)
+
+
+# Screens of one product, named <repo>-shot-NN.<ext> in an asset root. When a product has them, every segment of an
+# episode about it shows its own screen. Before 2026-12-17 a product had one hero, so five ARGUS episodes in a row
+# showed the same Factory GIF behind every line (and that GIF is the Factory dashboard, not ARGUS).
+SHOT_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
+
+
+def product_shots(repo: str, roots: Iterable[Path]) -> list[str]:
+    """Basenames of ``<repo>-shot-*`` images in the asset roots, sorted and de-duplicated."""
+    key = normalize_repo(repo)
+    if not key:
+        return []
+    found: set[str] = set()
+    for root in roots:
+        try:
+            entries = list(Path(root).glob(f"{key}-shot-*"))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.suffix.lower() in SHOT_EXTS and entry.is_file():
+                found.add(entry.name)
+    return sorted(found)
