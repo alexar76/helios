@@ -4,12 +4,12 @@
 <p align="center">
   <a href="https://github.com/alexar76/helios/actions/workflows/ci.yml"><img src="https://github.com/alexar76/helios/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/alexar76/helios/actions/workflows/pages.yml"><img src="https://github.com/alexar76/helios/actions/workflows/pages.yml/badge.svg" alt="Pages deploy" /></a>
-  <a href="https://alexar76.github.io/helios/"><img src="https://raw.githubusercontent.com/alexar76/helios/refs/heads/main/docs/badges/landing.svg" alt="Landing gallery" /></a>
-  <a href="https://www.youtube.com/@My-AI-Factory"><img src="https://raw.githubusercontent.com/alexar76/helios/refs/heads/main/docs/badges/youtube.svg" alt="YouTube channel" /></a>
-  <img src="https://raw.githubusercontent.com/alexar76/helios/refs/heads/main/docs/badges/python.svg" alt="Python >=3.11" />
-  <img src="https://raw.githubusercontent.com/alexar76/helios/refs/heads/main/docs/badges/tests.svg" alt="45 tests passed" />
-  <a href="https://raw.githubusercontent.com/alexar76/helios/refs/heads/main/docs/badges/coverage.svg"><img src="https://raw.githubusercontent.com/alexar76/helios/refs/heads/main/docs/badges/coverage.svg" alt="Test coverage" /></a>
-  <a href="https://github.com/alexar76/helios/blob/main/LICENSE"><img src="https://raw.githubusercontent.com/alexar76/helios/refs/heads/main/docs/badges/license.svg" alt="License: MIT" /></a>
+  <a href="https://alexar76.github.io/helios/"><img src="docs/badges/landing.svg" alt="Landing gallery" /></a>
+  <a href="https://www.youtube.com/@My-AI-Factory"><img src="docs/badges/youtube.svg" alt="YouTube channel" /></a>
+  <img src="docs/badges/python.svg" alt="Python >=3.11" />
+  <img src="docs/badges/tests.svg" alt="67 tests passed" />
+  <a href="docs/badges/coverage.svg"><img src="docs/badges/coverage.svg" alt="Test coverage" /></a>
+  <a href="LICENSE"><img src="docs/badges/license.svg" alt="License: MIT" /></a>
 </p>
 <!-- /aicom-readme-badges -->
 
