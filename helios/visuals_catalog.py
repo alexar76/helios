@@ -141,6 +141,10 @@ def visual_pool(*, allow_courses: bool) -> tuple[str, ...]:
 # showed the same Factory GIF behind every line (and that GIF is the Factory dashboard, not ARGUS).
 SHOT_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 
+# The autopilot makes an episode only about a product with at least this many screens of its own. Without them every
+# segment falls back to a shared hero: on 2026-12-23 and 12-26 two products in a row showed alien-monitor-hero.gif.
+MIN_SHOTS = 4
+
 
 def product_shots(repo: str, roots: Iterable[Path]) -> list[str]:
     """Basenames of ``<repo>-shot-*`` images in the asset roots, sorted and de-duplicated."""

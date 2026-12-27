@@ -145,3 +145,21 @@ def test_wrap_text_breaks_overlong_word() -> None:
     parts = wrap_text(d, "supercalifragilisticexpialidocious", fnt, 120)
     assert len(parts) > 1
     assert all(d.textlength(p, font=fnt) <= 120 for p in parts)
+
+
+def test_caption_text_is_large_whatever_fonts_the_machine_has(tmp_path, monkeypatch):
+    """On the Linux worker the caption was drawn 10 pixels high: its font path existed only on macOS."""
+    from PIL import Image
+
+    from helios.renderer import subtitles
+
+    fmt.set_format("9:16")
+    try:
+        for fonts in (subtitles.CAPTION_FONTS, ("/no/such/font.ttf",)):
+            monkeypatch.setattr(subtitles, "CAPTION_FONTS", fonts)
+            subtitles.make_caption_png("LIVE DEMO", tmp_path / "cap.png")
+            white = Image.open(tmp_path / "cap.png").convert("L").point(lambda v: 255 if v > 200 else 0)
+            left, top, right, bottom = white.getbbox()
+            assert bottom - top >= 28 and right - left >= 200, (fonts, white.getbbox())
+    finally:
+        fmt.set_format("16:9")

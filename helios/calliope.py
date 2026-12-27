@@ -30,6 +30,7 @@ from helios.queue import QueueStore
 from helios.seasons import current_season, parse_seasons
 from helios.security import sanitize_text, validate_template_id
 from helios.visuals_catalog import (
+    MIN_SHOTS,
     COURSE as _COURSE_HERO,
     coerce_asset_for_repo,
     normalize_repo,
@@ -468,23 +469,26 @@ class Calliope:
     # Episodes whose first repo was covered by one of the last RECENT_EPISODES Calliope episodes are not enqueued.
     # 2026-12-05..17: five ARGUS-3 episodes in a row (the season lists argus first; the scout saw video ids, not topics).
     RECENT_EPISODES = 3
+    OPENING_LOOKBACK = 60       # how far back to look for the product's last opening screen
 
     def recent_episodes(self, n: int | None = None) -> list[dict[str, Any]]:
-        """The last *n* Calliope episodes that were not skipped, newest first: title and first repo."""
+        """The last *n* Calliope episodes that were not skipped, newest first: title, first repo, segment images."""
         n = self.RECENT_EPISODES if n is None else n
         out: list[dict[str, Any]] = []
         for job in reversed(self.store.list_jobs()):
             if not str(job.source or "").startswith("calliope") or job.status == "skipped":
                 continue
-            repo = ""
+            repo, images = "", []
             if job.script_path:
                 try:
                     data = yaml.safe_load(Path(job.script_path).read_text(encoding="utf-8")) or {}
                     repos = (data.get("meta") or {}).get("repos") or []
                     repo = normalize_repo(str(repos[0])) if repos else ""
+                    images = [str((s.get("visual") or {}).get("path") or "") for s in data.get("segments") or []]
                 except (OSError, yaml.YAMLError, AttributeError, TypeError):
-                    repo = ""
-            out.append({"title": str(job.youtube.get("title") or job.vars.get("topic") or ""), "repo": repo})
+                    repo, images = "", []
+            out.append({"title": str(job.youtube.get("title") or job.vars.get("topic") or ""), "repo": repo,
+                        "images": images})
             if len(out) >= n:
                 break
         return out
@@ -514,7 +518,13 @@ class Calliope:
                 f"- {repo}{mark}" + (f" demo={demo}" if demo else "") + f": {digest[:120]}…"
             )
 
+        recent = {e["repo"] for e in self.recent_episodes()}
+        ready = [r for r in ctx["repos_in_kb"] if self.has_own_screens(r) and normalize_repo(r) not in recent]
         system = SCOUT_SYSTEM.replace("{limit}", str(limit))
+        if ready:
+            # In the system part on purpose: the user part is cut at 5500 characters, after a long list of repos.
+            system += ("\n\nWe have screenshots only of these products, so the FIRST repo of every pitch must be one of"
+                       " them, a different one for each pitch; other pitches are dropped: " + ", ".join(ready))
         user = wrap_user(
             "Plan the next YouTube episodes for the channel.\n\n"
             + season_block
@@ -708,9 +718,16 @@ class Calliope:
             recent = {e["repo"] for e in self.recent_episodes() if e["repo"]}
             fresh = [p for p in pitches if not (p.repos and normalize_repo(p.repos[0]) in recent)]
             result["skipped_recent_repos"] = len(pitches) - len(fresh)
-            for p in fresh[:enqueue_n]:
-                repo = p.repos[0] if p.repos else None
-                script = self.write(topic=p.topic, query=p.query, repo=repo)
+            shown = [p for p in fresh if p.repos and self.has_own_screens(p.repos[0])]
+            result["skipped_no_screens"] = [normalize_repo(p.repos[0]) if p.repos else "" for p in fresh if p not in shown]
+            result["skipped_same_images"] = []
+            for p in shown:
+                if len(job_ids) >= enqueue_n:
+                    break
+                script = self.write(topic=p.topic, query=p.query, repo=p.repos[0])
+                if self.repeats_recent_images(script):      # another job may have used these screens meanwhile
+                    result["skipped_same_images"].append(normalize_repo(p.repos[0]))
+                    continue
                 job_ids.append(self.enqueue(script, source="calliope-editorial"))
             enqueued_this_week += len(job_ids)
             state["enqueued_this_week"] = enqueued_this_week
@@ -744,23 +761,41 @@ class Calliope:
             ])
         except LlmBudgetExceeded as exc:
             raise RuntimeError("LLM daily budget exceeded") from exc
-        if repo and not result.get("repos"):
-            result["repos"] = [repo]
+        if repo:
+            # The product asked for comes first: its screens are shown and the repeat rule looks at it. The writer
+            # used to be free to list another repo first.
+            rest = [r for r in result.get("repos") or [] if normalize_repo(str(r)) != normalize_repo(repo)]
+            result["repos"] = [repo, *rest]
         if demo_url and not result.get("demo_url"):
             result["demo_url"] = demo_url
         return self.diversify_visuals(parse_script(result))
+
+    def has_own_screens(self, repo: str) -> bool:
+        return len(product_shots(repo, self.cfg.asset_roots)) >= MIN_SHOTS
+
+    def repeats_recent_images(self, script: EpisodeScript) -> bool:
+        """True when the episode opens with, or mostly shows, images of the last RECENT_EPISODES episodes."""
+        images = [str((s.get("visual") or {}).get("path") or "") for s in script.segments]
+        used = {name for e in self.recent_episodes() for name in e["images"] if name}
+        return bool(images) and (images[0] in used or sum(name in used for name in images) * 2 > len(images))
 
     def diversify_visuals(self, script: EpisodeScript) -> EpisodeScript:
         """One product screen per segment, when the episode's first repo has ``<repo>-shot-*`` assets.
 
         Without shots the script keeps what ``parse_script`` chose. With fewer shots than segments they repeat in
-        order, so neighbouring segments still differ whenever there are at least two."""
+        order, so neighbouring segments still differ whenever there are at least two. The product's next episode
+        opens with the screen after the one its last episode opened with, so its thumbnails differ too."""
         repo = script.repos[0] if script.repos else ""
         shots = product_shots(repo, self.cfg.asset_roots)
         if not shots:
             return script
+        start = 0
+        for episode in self.recent_episodes(self.OPENING_LOOKBACK):
+            if episode["images"] and episode["images"][0] in shots:
+                start = shots.index(episode["images"][0]) + 1
+                break
         for i, seg in enumerate(script.segments):
-            name = shots[i % len(shots)]
+            name = shots[(start + i) % len(shots)]
             seg["visual"] = {
                 "type": "image",
                 "path": name,

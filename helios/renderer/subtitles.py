@@ -42,8 +42,27 @@ def _caption_overlay_y() -> int:
     return y0 + max_h - fmt.caption_bar_h()
 
 
+# The worker runs on Linux: with the macOS path alone every caption there fell back to Pillow's 10-pixel bitmap font
+# (seen 2026-12-26, unreadable on a phone).
+CAPTION_FONTS = (
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+)
+
+
+def _caption_font(size: int):
+    from PIL import ImageFont
+
+    for path in CAPTION_FONTS:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
 def make_caption_png(text: str, out_png: Path) -> None:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
 
     bar_h = fmt.caption_bar_h()
     img = Image.new("RGBA", (fmt.W, bar_h), (0, 0, 0, 0))
@@ -52,10 +71,7 @@ def make_caption_png(text: str, out_png: Path) -> None:
     font_size = 44 if fmt.FORMAT == "shorts" else 38
     line_step = 50 if fmt.FORMAT == "shorts" else 44
     max_lines = 3 if fmt.FORMAT == "shorts" else 2
-    try:
-        font = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial Bold.ttf", font_size)
-    except OSError:
-        font = ImageFont.load_default()
+    font = _caption_font(font_size)
     max_w = _caption_max_w()
     words = text.split()
     lines, cur = [], []

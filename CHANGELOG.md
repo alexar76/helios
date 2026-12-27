@@ -2,6 +2,17 @@
 
 Notable changes to `helios-broadcast`. Earlier releases: the git history.
 
+## Unreleased — 2026-12-26
+
+### Changed
+- **An episode is made only about a product with at least four screens of its own** (`<repo>-shot-*` in an asset
+  root), and not when it opens with, or mostly shows, images of the last three episodes. Products used to share one
+  hero recording, so consecutive episodes looked the same.
+- The product asked for stays first in the script; its next episode opens with another screen.
+
+### Fixed
+- Captions on Linux were drawn with a 10-pixel bitmap font because the font path existed only on macOS.
+
 ## 0.2.2 — 2026-11-08
 
 ### Fixed
