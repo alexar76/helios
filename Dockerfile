@@ -14,7 +14,8 @@ COPY helios.config.example.yaml ./helios.config.yaml
 
 RUN pip install --no-cache-dir --constraint constraints.txt -e .
 
-RUN useradd -r -u 10001 helios
+# /data belongs to the service user, so the image starts without a volume and a new named volume is writable.
+RUN useradd -r -u 10001 helios && mkdir -p /data && chown helios:helios /data
 USER helios
 
 ENV HELIOS_DATA_DIR=/data

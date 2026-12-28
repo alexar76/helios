@@ -2,16 +2,23 @@
 
 Notable changes to `helios-broadcast`. Earlier releases: the git history.
 
-## Unreleased — 2026-12-26
+## 0.3.0 — 2026-12-27
 
 ### Changed
 - **An episode is made only about a product with at least four screens of its own** (`<repo>-shot-*` in an asset
   root), and not when it opens with, or mostly shows, images of the last three episodes. Products used to share one
   hero recording, so consecutive episodes looked the same.
 - The product asked for stays first in the script; its next episode opens with another screen.
+- Each segment shows its own product screen, and a product of the last three episodes is not picked again.
 
 ### Fixed
 - Captions on Linux were drawn with a 10-pixel bitmap font because the font path existed only on macOS.
+- When YouTube refuses an upload because the channel's daily limit is reached, renders and uploads pause for 6 hours.
+  Before, the same job was rendered again on every cycle.
+- The metadata reviewer reads the whole description, not its first 500 characters, and a long description is cut at a
+  space, so a link is not blocked or published half-written.
+- The container image starts without a mounted volume. `/data` did not exist in it and the service user could not create
+  it, so `helios serve` stopped with "Permission denied: '/data'"; a new named volume was not writable either.
 
 ## 0.2.2 — 2026-11-08
 
